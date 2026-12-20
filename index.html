@@ -1,0 +1,98 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>LogStream 50K | Server logs</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+        <rect width="34" height="34" rx="8" fill="#bcfa72" />
+        <path
+          d="M6 18h5l4-10 4 18 4-11 2 3h4"
+          fill="none"
+          stroke="#14201a"
+          stroke-width="2.5"
+        />
+      </svg>
+      <h1>LogStream <small>50K</small></h1>
+      <span id="status">Live · 25/s</span
+      ><button id="pause">Ⅱ &nbsp; Pause</button>
+    </header>
+    <main>
+      <section aria-label="Stream statistics">
+        <div>Total logs<strong id="total"></strong></div>
+        <div>Filtered count<strong id="filtered"></strong></div>
+        <div>Active DOM nodes<strong id="nodes"></strong></div>
+        <div id="rate">
+          Errors / sec · last 60s<strong id="errors"></strong
+          ><canvas
+            width="360"
+            height="90"
+            aria-label="Errors per second over the last minute"
+          ></canvas>
+        </div>
+      </section>
+      <nav aria-label="Log levels">
+        <button aria-pressed="true">All levels</button>
+        <button>INFO</button><button>WARN</button><button>ERROR</button
+        ><button>DEBUG</button>
+        <div class="search">
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <circle cx="8" cy="8" r="6" />
+            <path d="m13 13 5 5" />
+          </svg>
+          <input
+            type="search"
+            placeholder="Search logs"
+            aria-label="Search logs"
+            maxlength="120"
+          /><button id="regex" aria-pressed="false" title="Regular expression">
+            Regex</button
+          ><output></output>
+          <button
+            id="prev"
+            title="Previous Match (Shift + Enter)"
+            aria-label="Previous Match"
+          >
+            ↑
+          </button>
+          <button id="next" title="Next Match (Enter)" aria-label="Next Match">
+            ↓
+          </button>
+        </div>
+      </nav>
+      <div class="columns">
+        <span>Line</span><span>Time · UTC</span><span>Level</span
+        ><span>Service</span><span>Message</span>
+      </div>
+      <div id="viewport" tabindex="0" role="region" aria-label="Server logs">
+        <div id="space"><div id="slice"></div></div>
+      </div>
+      <footer>
+        <span id="mode"></span
+        ><button hidden id="latest">↓ Jump to Latest</button
+        ><span>Select a row for details · Enter for next match</span>
+      </footer>
+    </main>
+    <dialog aria-labelledby="title">
+      <form method="dialog"><button aria-label="Close details">✕</button></form>
+      <h2 id="title"></h2>
+      <p id="meta"></p>
+      <pre id="message"></pre>
+      <button id="copy">Copy log</button>
+      <span id="feedback" role="status"></span>
+    </dialog>
+  </body>
+</html>
