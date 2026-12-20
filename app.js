@@ -6,13 +6,16 @@ const space = $('#space')
 const slice = $('#slice')
 let height = 30
 let regexMode = false,
+  lastRegexMode = false,
   pattern = null,
   error = ''
 let worker,
   timer,
+  searchTimer = 0,
+  scanToken = 0,
   scanned = 0,
   busy = false
-const regexHits = new Set()
+let matchSet = new Set()
 const pool = Array.from({ length: 60 }, () => {
   const row = document.createElement('button')
   for (let i = 0; i < 5; i++) row.append(document.createElement('span'))
@@ -24,7 +27,8 @@ let logs = [],
   matches = []
 let level = 'All levels',
   query = '',
-  selected = -1
+  selected = -1,
+  selectedId = null
 let following = true,
   target = null,
   frame = 0,
@@ -42,13 +46,6 @@ let second = 0
 
 function index(log) {
   if (level !== 'All levels' && log.level !== level) return
-  if (
-    !regexMode &&
-    query &&
-    fields(log).some((value) => value.toLowerCase().includes(query))
-  ) {
-    matches.push(filtered.length)
-  }
   filtered.push(log)
 }
 
@@ -99,22 +96,29 @@ function highlight(cell, value, matched) {
 function scan() {
   if (!worker || busy || scanned >= filtered.length) return
   busy = true
+  const token = scanToken
   const end = Math.min(scanned + 2500, filtered.length)
   worker.postMessage({
     query,
     start: scanned,
+    regex: regexMode,
+    token,
     rows: filtered.slice(scanned, end).map(fields),
   })
   timer = setTimeout(() => {
+    if (token !== scanToken) return
     stopScan()
     error = 'Pattern too slow'
     matches = []
-    regexHits.clear()
+    matchSet.clear()
+    selected = -1
+    selectedId = null
     schedule()
   }, 1500)
 }
 
 function stopScan() {
+  scanToken++
   clearTimeout(timer)
   worker?.terminate()
   worker = null
@@ -124,31 +128,40 @@ function stopScan() {
 
 function prepareSearch() {
   stopScan()
-  regexHits.clear()
+  matchSet.clear()
   error = ''
   pattern = null
   if (!query) return
   if (!regexMode) {
-    query = query.toLowerCase()
     pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
-    return
-  }
-  try {
-    pattern = new RegExp(query, 'gi')
-  } catch {
-    error = 'Invalid regex'
-    return
+  } else {
+    try {
+      pattern = new RegExp(query, 'gi')
+    } catch {
+      error = 'Invalid regex'
+      return
+    }
   }
   const job = new Worker('./search.js')
   worker = job
   job.onmessage = ({ data }) => {
-    if (job !== worker) return
+    if (job !== worker || data.token !== scanToken) return
     clearTimeout(timer)
     busy = false
     scanned = data.end
     for (const i of data.hits) {
       matches.push(i)
-      regexHits.add(i)
+      matchSet.add(i)
+      if (
+        selected < 0 &&
+        selectedId !== null &&
+        filtered[i]?.id === selectedId
+      ) {
+        selected = matches.length - 1
+      }
+    }
+    if (selected < 0 && selectedId !== null && data.end >= filtered.length) {
+      selectedId = null
     }
     schedule()
     scan()
@@ -192,7 +205,7 @@ function render() {
   for (let i = start; i < start + count; i++) {
     const row = pool[i % 60]
     const log = filtered[i]
-    const matched = regexMode ? regexHits.has(i) : !!query
+    const matched = matchSet.has(i)
     if (row.log !== log || row.pattern !== pattern || row.matched !== matched) {
       fields(log).forEach((value, j) =>
         highlight(row.children[j], value, matched),
@@ -232,21 +245,90 @@ function render() {
   $('#mode').textContent = following ? 'Following latest' : 'Reading history'
 }
 
-function rebuild() {
+function applySearch() {
+  clearTimeout(searchTimer)
+  searchTimer = 0
+  const nextQuery = $('input').value
+  if (
+    nextQuery === query &&
+    regexMode === lastRegexMode &&
+    (worker || !nextQuery || error)
+  ) {
+    return
+  }
+  lastRegexMode = regexMode
+  query = nextQuery
+  matches = []
+  selected = -1
+  selectedId = null
+  prepareSearch()
+  scan()
+  schedule()
+}
+
+function rebuild(preserveSelection = false) {
+  clearTimeout(searchTimer)
+  searchTimer = 0
+  const keepId = preserveSelection ? selectedId : null
   filtered = []
   matches = []
   selected = -1
+  selectedId = keepId
   query = $('input').value
+  lastRegexMode = regexMode
   prepareSearch()
   logs.forEach(index)
   scan()
   schedule()
 }
 
+function prune() {
+  const removed = logs.splice(0, 10000)
+  const dropped = removed.filter(
+    (log) => level === 'All levels' || log.level === level,
+  ).length
+  if (!following) target = Math.max(0, view.scrollTop - dropped * height)
+  if (!dropped) return
+  const keepId =
+    selectedId ??
+    (selected >= 0 ? (filtered[matches[selected]]?.id ?? null) : null)
+  filtered.splice(0, dropped)
+  const nextMatches = []
+  const nextHits = new Set()
+  let nextSelected = -1
+  for (const oldIdx of matches) {
+    if (oldIdx < dropped) continue
+    const newIdx = oldIdx - dropped
+    if (keepId !== null && filtered[newIdx]?.id === keepId) {
+      nextSelected = nextMatches.length
+    }
+    nextMatches.push(newIdx)
+    nextHits.add(newIdx)
+  }
+  matches = nextMatches
+  matchSet = nextHits
+  selected = nextSelected
+  const mayStillScan =
+    keepId !== null &&
+    nextSelected < 0 &&
+    filtered.length > 0 &&
+    keepId >= filtered[0].id &&
+    worker !== null
+  selectedId = nextSelected >= 0 || mayStillScan ? keepId : null
+  if (worker) {
+    scanToken++
+    clearTimeout(timer)
+    busy = false
+    scanned = Math.max(0, scanned - dropped)
+  }
+}
+
 function jump(direction) {
+  if (searchTimer) applySearch()
   if (!matches.length) return
   if (selected < 0) selected = direction > 0 ? -1 : 0
   selected = (selected + direction + matches.length) % matches.length
+  selectedId = filtered[matches[selected]]?.id ?? null
   following = false
   target =
     matches[selected] * height -
@@ -283,6 +365,7 @@ new ResizeObserver(schedule).observe(view)
 $('#latest').onclick = () => {
   following = true
   selected = -1
+  selectedId = null
   schedule()
 }
 document.querySelectorAll('nav > button').forEach((button) => {
@@ -294,11 +377,14 @@ document.querySelectorAll('nav > button').forEach((button) => {
     rebuild()
   }
 })
-$('input').oninput = rebuild
+$('input').oninput = () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(applySearch, 120)
+}
 $('#regex').onclick = () => {
   regexMode = !regexMode
   $('#regex').setAttribute('aria-pressed', String(regexMode))
-  rebuild()
+  applySearch()
   $('input').focus()
 }
 $('input').onkeydown = (event) => {
@@ -325,12 +411,7 @@ function tick() {
     due += 40
   }
   if (logs.length > 100000) {
-    const removed = logs.splice(0, 10000)
-    const dropped = removed.filter(
-      (log) => level === 'All levels' || log.level === level,
-    ).length
-    if (!following) target = view.scrollTop - dropped * height
-    rebuild()
+    prune()
   }
   scan()
   chart()

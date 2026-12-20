@@ -40,6 +40,6 @@ Jump to Latest switches tracking back on. Pause stops new logs from coming in.
 
 Say you select WARN. If a timeout is the 43rd warning, its index is 42, regardless of its original line number. With 11 full rows visible on desktop, `jump()` leaves five rows above it and sets `scrollTop` to `(42 - 5) * 30`, or 1,110 pixels. Near either end, it stops at the scroll limit.
 
-That works because `index()` checks the level before recording a keyword match. For regex searches, `scan()` sends the worker batches from the same filtered list along with each batch's starting index.
+That works because `index()` checks the level before adding rows to `filtered`. Both keyword and regex searches run in the [search.js](search.js) worker over batches of 2,500 filtered rows, with input debounced by 120 ms so typing does not rescan the full list on every keystroke.
 
-Once the history grows past 100,000 logs, I drop the oldest 10,000, rebuild the index and reset the match selection. Total logs keeps counting everything received. Filtered count only includes entries still in memory.
+Once the history grows past 100,000 logs, I drop the oldest 10,000 entries, shift the filtered list and match indices, and keep the selected match by its log ID as long as that entry is still in memory. Total logs keeps counting everything received. Filtered count only includes entries still in memory.
